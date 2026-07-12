@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kelly Playground — bet sizing you can feel</title>
+<meta name="description" content="Interactive Kelly criterion explorer: growth curves, month-outcome distributions, drawdown odds. Educational toy, not advice.">
+<style>
+:root{--bg:#0b0e14;--card:#131824;--ink:#e6e9f0;--dim:#8b93a7;--line:#232a3b;
+--ok:#4ade80;--bad:#f87171;--warn:#fbbf24;--info:#60a5fa;--accent:#a78bfa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif;padding:24px}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:26px;margin:0 0 4px}
+h2{font-size:15px;margin:0 0 10px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.sub{color:var(--dim);margin-bottom:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.row{display:flex;gap:16px;flex-wrap:wrap}
+.row>.card{flex:1 1 340px;min-width:300px}
+label{display:block;font-size:13px;color:var(--dim);margin:10px 0 2px}
+label b{color:var(--ink);font-weight:600}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+button{background:#1b2232;color:var(--ink);border:1px solid var(--line);border-radius:7px;
+padding:6px 12px;cursor:pointer;font-size:13px}
+button:hover{border-color:var(--accent)}
+svg{width:100%;height:auto;display:block}
+.stat{display:inline-block;margin:4px 14px 4px 0;font-size:14px}
+.stat b{font-size:17px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.info{color:var(--info)}.dim{color:var(--dim)}
+.notes{font-size:13.5px;color:var(--dim)}
+.notes li{margin-bottom:6px}
+.badge{font-size:12px;padding:2px 8px;border-radius:10px;border:1px solid var(--line)}
+footer{color:var(--dim);font-size:13px;margin-top:8px}
+a{color:var(--info)}
+</style>
+</head>
+<body><div class="wrap">
+<h1>Kelly Playground</h1>
+<div class="sub">How much of your bankroll should one bet be? Drag the sliders and watch the answer —
+maximum growth, the over-betting cliff, and what a month of it actually feels like.
+<span class="badge" id="selftest">self-test …</span></div>
+
+<div class="card">
+  <h2>The bet</h2>
+  <div class="row" style="gap:24px">
+    <div style="flex:1;min-width:260px">
+      <label>Market price <b id="vP"></b> <span class="dim">(cost of a $1-if-right ticket — a prediction-market “Yes” at 50¢ pays 2×)</span></label>
+      <input type="range" id="P" min="0.05" max="0.95" step="0.01">
+      <label>Your true win probability <b id="vp"></b> <span class="dim">(edge = truth − price: <b id="vedge"></b>)</span></label>
+      <input type="range" id="p" min="0.05" max="0.97" step="0.005">
+      <label>Kelly multiplier k <b id="vk"></b> <span class="dim">(1 = full Kelly, 0.5 = half-Kelly best practice)</span></label>
+      <input type="range" id="k" min="0" max="2.2" step="0.05">
+    </div>
+    <div style="flex:1;min-width:260px">
+      <label>Bets per month <b id="vN"></b></label>
+      <input type="range" id="N" min="4" max="200" step="1">
+      <label>Correlation lumping d<sub>eff</sub> <b id="vdeff"></b> <span class="dim">(same-match legs act as one bet at d× size — copybot measured ≈1.7)</span></label>
+      <input type="range" id="deff" min="1" max="3" step="0.1">
+      <div class="presets">
+        <button data-pre="copybot">copybot week-1</button>
+        <button data-pre="coin">coin flip, 2pp edge</button>
+        <button data-pre="longshot">longshot 10¢</button>
+        <button data-pre="fav">favorite 85¢</button>
+        <button data-pre="none">no edge (the truth about most bettors)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="card"><h2>Growth per bet vs stake — the hump</h2><div id="humpStats"></div><svg id="hump" viewBox="0 0 460 260"></svg>
+    <div class="notes">Log-growth g(f) = p·ln(1+bf) + (1−p)·ln(1−f). The peak is full Kelly f*;
+    <b>at ≈2× Kelly growth hits zero</b> — betting bigger than that loses money <i>with a positive edge</i>.</div></div>
+  <div class="card"><h2>One month, 4 000 simulations</h2><div id="mcStats"></div><svg id="hist" viewBox="0 0 460 260"></svg>
+    <div class="notes">Each simulation compounds your chosen stake through a month of bets.
+    The spread is the price of growth — medians grow, single months hurt.</div></div>
+  <div class="card"><h2>Twelve months, percentile fan</h2><div id="fanStats"></div><svg id="fan" viewBox="0 0 460 260"></svg>
+    <div class="notes">Lognormal bands (p10/p25/median/p75/p90) from the per-bet moments.
+    Log scale — straight lines are steady compounding.</div></div>
+</div>
+
+<div class="card"><h2>What to take away</h2><ul class="notes">
+<li><b>Full Kelly is a ceiling, not a target.</b> It maximizes long-run growth and routinely halves your bankroll on the way. Half-Kelly keeps ~75% of the growth at half the variance.</li>
+<li><b>Over-betting is worse than under-betting.</b> The hump is asymmetric: at 2× Kelly your growth is zero, beyond it negative — variance drag eats the edge (g ≈ κμ − κ²σ²/2).</li>
+<li><b>Correlated bets are one big bet.</b> Seven legs on one football match isn’t seven edges, it’s one stake at 7× size — that’s what d<sub>eff</sub> does to the red percentiles here, and why the <a href="https://github.com/kamilch1k/polymarket-copybot">copybot</a> caps legs per match.</li>
+<li><b>Edge first, sizing second.</b> Set the “no edge” preset: no stake size fixes p = price. Sizing only decides how fast you realize the sign of your edge.</li>
+</ul></div>
+
+<footer>An educational toy, not financial advice — the math is the point.
+Built as a companion to the <a href="https://github.com/kamilch1k/polymarket-copybot">polymarket-copybot</a> README
+(measured numbers: ≈+4% per copy, σ² ≈ 0.75, d<sub>eff</sub> ≈ 1.7). MIT, <a href="https://github.com/kamilch1k">kamilch1k</a>.</footer>
+</div>
+
+<script>
+"use strict";
+// ---------- model ----------
+const S = { P:.50, p:.55, k:.5, N:60, deff:1.7 };
+const b = P => (1-P)/P;                              // win payoff per $1 staked
+const gOf = (f,p,P) => p*Math.log(1+b(P)*f) + (1-p)*Math.log(1-f);
+const kellyStar = (p,P) => Math.max(0, (p*b(P) - (1-p)) / b(P));   // exact binary Kelly
+const stake = s => Math.min(.99, kellyStar(s.p,s.P) * s.k);        // chosen fraction of bankroll
+
+// per-bet log-return moments at the LUMPED stake (deff correlated legs = one bet at deff× size)
+function betMoments(s){
+  const f = Math.min(.99, stake(s)*s.deff), bb = b(s.P);
+  if (f<=0) return {m:0,v:0,f:0,n:s.N/s.deff};
+  const w = Math.log(1+bb*f), l = Math.log(1-f);
+  const m = s.p*w + (1-s.p)*l;
+  const v = s.p*w*w + (1-s.p)*l*l - m*m;
+  return {m,v,f,n:s.N/s.deff};
+}
+
+// one simulated month → final bankroll multiple (W0 = 1)
+function simMonth(s, rnd){
+  const {f,n} = betMoments(s), bb = b(s.P);
+  let W = 1;
+  for (let i=0;i<n;i++) W *= (rnd() < s.p) ? 1+bb*f : 1-f;
+  return W;
+}
+// deterministic RNG so the page is reproducible (mulberry32)
+function rng(seed){ let a=seed>>>0; return function(){ a|=0;a=a+0x6D2B79F5|0;
+  let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; } }
+
+// ---------- charts (bare SVG) ----------
+const NS="http://www.w3.org/2000/svg";
+function clear(el){ while(el.firstChild) el.removeChild(el.firstChild); }
+function poly(el,pts,stroke,w,fill,dash){ const p=document.createElementNS(NS, fill?"polygon":"polyline");
+  p.setAttribute("points",pts.map(q=>q.join(",")).join(" "));
+  p.setAttribute("fill",fill||"none"); if(stroke)p.setAttribute("stroke",stroke);
+  p.setAttribute("stroke-width",w||1.6); if(dash)p.setAttribute("stroke-dasharray",dash); el.appendChild(p); return p; }
+function line(el,x1,y1,x2,y2,stroke,dash){ const l=document.createElementNS(NS,"line");
+  l.setAttribute("x1",x1);l.setAttribute("y1",y1);l.setAttribute("x2",x2);l.setAttribute("y2",y2);
+  l.setAttribute("stroke",stroke);l.setAttribute("stroke-width",1);if(dash)l.setAttribute("stroke-dasharray",dash);el.appendChild(l);}
+function text(el,x,y,s,fill,size,anchor){ const t=document.createElementNS(NS,"text");
+  t.setAttribute("x",x);t.setAttribute("y",y);t.setAttribute("fill",fill||"#8b93a7");
+  t.setAttribute("font-size",size||11);if(anchor)t.setAttribute("text-anchor",anchor);t.textContent=s;el.appendChild(t);}
+function rect(el,x,y,w,h,fill){ const r=document.createElementNS(NS,"rect");
+  r.setAttribute("x",x);r.setAttribute("y",y);r.setAttribute("width",w);r.setAttribute("height",h);
+  r.setAttribute("fill",fill);el.appendChild(r); }
+
+const CSS = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function drawHump(s){
+  const el=document.getElementById("hump"); clear(el);
+  const W=460,H=260,L=44,R=10,T=14,B=30, fs=kellyStar(s.p,s.P);
+  const fmax=Math.min(.99, Math.max(fs*3, .12));
+  const xs=[],n=160; let gmin=0,gmax=1e-9;
+  for(let i=0;i<=n;i++){const f=fmax*i/n,g=gOf(f,s.p,s.P);xs.push([f,g]);gmin=Math.min(gmin,g);gmax=Math.max(gmax,g);}
+  gmin=Math.max(gmin,-gmax*1.6-1e-9);
+  const X=f=>L+(W-L-R)*f/fmax, Y=g=>T+(H-T-B)*(gmax-g)/(gmax-gmin);
+  line(el,L,Y(0),W-R,Y(0),CSS("--line"));
+  poly(el,xs.filter(q=>q[1]>=gmin).map(([f,g])=>[X(f),Y(Math.max(g,gmin))]),CSS("--info"),2);
+  if(fs>0){
+    line(el,X(fs),T,X(fs),H-B,CSS("--ok"),"4 3"); text(el,X(fs)+3,T+10,"full Kelly "+(100*fs).toFixed(1)+"%",CSS("--ok"));
+    const fc=stake(s); line(el,X(Math.min(fc,fmax)),T,X(Math.min(fc,fmax)),H-B,CSS("--accent"));
+    text(el,X(Math.min(fc,fmax))+3,H-B-6,"you: "+(100*fc).toFixed(1)+"%",CSS("--accent"));
+    const f0=xs.find(([f,g])=>f>fs&&g<=0); if(f0){ line(el,X(f0[0]),T,X(f0[0]),H-B,CSS("--bad"),"2 3");
+      text(el,X(f0[0])+3,T+24,"growth = 0",CSS("--bad")); } }
+  text(el,L-4,Y(0)+4,"0",CSS("--dim"),11,"end");
+  text(el,W/2,H-8,"stake, % of bankroll →",CSS("--dim"),12,"middle");
+  const g1=gOf(stake(s),s.p,s.P);
+  document.getElementById("humpStats").innerHTML =
+    `<span class="stat">full Kelly <b class="ok">${(100*fs).toFixed(1)}%</b></span>`+
+    `<span class="stat">your stake <b style="color:var(--accent)">${(100*stake(s)).toFixed(1)}%</b></span>`+
+    `<span class="stat">growth/bet <b class="${g1>=0?"ok":"bad"}">${(100*g1).toFixed(3)}%</b></span>`;
+}
+
+function drawHist(s){
+  const el=document.getElementById("hist"); clear(el);
+  const W=460,H=260,L=8,R=8,T=12,B=30, M=4000, rnd=rng(1234567);
+  const out=new Array(M); for(let i=0;i<M;i++) out[i]=simMonth(s,rnd);
+  out.sort((a,b)=>a-b);
+  const q=t=>out[Math.min(M-1,Math.floor(t*M))], med=q(.5), p10=q(.1), p90=q(.9);
+  const green=out.filter(w=>w>1).length/M, halved=out.filter(w=>w<=.5).length/M;
+  const lo=Math.log(Math.max(q(.005),.05)), hi=Math.log(q(.995)||2), NB=46, bins=new Array(NB).fill(0);
+  for(const w of out){ const z=(Math.log(Math.max(w,.05))-lo)/(hi-lo); bins[Math.max(0,Math.min(NB-1,Math.floor(z*NB)))]++; }
+  const bmax=Math.max(...bins), X=i=>L+(W-L-R)*i/NB, bw=(W-L-R)/NB-1;
+  bins.forEach((c,i)=>{ const mid=Math.exp(lo+(hi-lo)*(i+.5)/NB);
+    rect(el,X(i),T+(H-T-B)*(1-c/bmax),bw,(H-T-B)*c/bmax,mid>=1?"rgba(74,222,128,.55)":"rgba(248,113,113,.55)"); });
+  const XL=v=>L+(W-L-R)*((Math.log(v)-lo)/(hi-lo));
+  if(1>=Math.exp(lo)&&1<=Math.exp(hi)){ line(el,XL(1),T,XL(1),H-B,CSS("--ink"),"3 3"); text(el,XL(1)+3,T+10,"break even",CSS("--ink")); }
+  line(el,XL(med),T,XL(med),H-B,CSS("--warn")); text(el,XL(med)+3,T+24,"median",CSS("--warn"));
+  text(el,W/2,H-8,"month-end bankroll (log bins) →",CSS("--dim"),12,"middle");
+  document.getElementById("mcStats").innerHTML =
+    `<span class="stat">median <b class="${med>=1?"ok":"bad"}">${(100*(med-1)).toFixed(1)}%</b></span>`+
+    `<span class="stat">p10 <b class="bad">${(100*(p10-1)).toFixed(0)}%</b></span>`+
+    `<span class="stat">p90 <b class="ok">+${(100*(p90-1)).toFixed(0)}%</b></span>`+
+    `<span class="stat">P(green) <b>${(100*green).toFixed(0)}%</b></span>`+
+    `<span class="stat">P(−50%) <b class="${halved>0.02?"bad":"dim"}">${(100*halved).toFixed(1)}%</b></span>`;
+  drawHist._med=med; // for self-test
+}
+
+function drawFan(s){
+  const el=document.getElementById("fan"); clear(el);
+  const W=460,H=260,L=44,R=10,T=12,B=30,{m,v}=betMoments(s),n=betMoments(s).n;
+  const Z={p10:-1.2816,p25:-.6745,p50:0,p75:.6745,p90:1.2816};
+  const mo=t=>({mu:m*n*t, sd:Math.sqrt(Math.max(v*n*t,1e-12))});
+  let ymin=0,ymax=0; const T12=12;
+  for(let t=1;t<=T12;t++){const{mu,sd}=mo(t);ymin=Math.min(ymin,mu-1.35*sd);ymax=Math.max(ymax,mu+1.35*sd);}
+  ymin=Math.min(ymin,Math.log(.4)); ymax=Math.max(ymax,Math.log(2));
+  const X=t=>L+(W-L-R)*t/T12, Y=lw=>T+(H-T-B)*(ymax-lw)/(ymax-ymin);
+  // bands
+  const band=(zlo,zhi,fill)=>{ const up=[],dn=[];
+    for(let t=0;t<=T12;t++){const{mu,sd}=mo(t);up.push([X(t),Y(mu+zhi*sd)]);dn.push([X(t),Y(mu+zlo*sd)]);}
+    poly(el,up.concat(dn.reverse()),null,0,fill); };
+  band(Z.p10,Z.p90,"rgba(96,165,250,.14)"); band(Z.p25,Z.p75,"rgba(96,165,250,.22)");
+  const med=[]; for(let t=0;t<=T12;t++) med.push([X(t),Y(mo(t).mu)]);
+  poly(el,med,CSS("--info"),2);
+  line(el,L,Y(0),W-R,Y(0),CSS("--ink"),"3 3");
+  [[Math.log(2),"2×"],[0,"1×"],[Math.log(.5),"0.5×"]].forEach(([lw,lab])=>{
+    if(lw>ymin&&lw<ymax){ line(el,L,Y(lw),W-R,Y(lw),CSS("--line")); text(el,L-4,Y(lw)+4,lab,CSS("--dim"),11,"end"); }});
+  text(el,W/2,H-8,"months →",CSS("--dim"),12,"middle");
+  const y1=mo(12); const p_dn=normCdf((Math.log(.5)-y1.mu)/y1.sd), p_2x=1-normCdf((Math.log(2)-y1.mu)/y1.sd);
+  document.getElementById("fanStats").innerHTML =
+    `<span class="stat">median @12mo <b class="${y1.mu>=0?"ok":"bad"}">${(100*(Math.exp(y1.mu)-1)).toFixed(0)}%</b></span>`+
+    `<span class="stat">P(2× by then) <b class="ok">${(100*p_2x).toFixed(0)}%</b></span>`+
+    `<span class="stat">P(≤half) <b class="bad">${(100*p_dn).toFixed(0)}%</b></span>`;
+}
+function normCdf(x){ return .5*(1+erf(x/Math.SQRT2)); }
+function erf(x){ const s=x<0?-1:1; x=Math.abs(x);
+  const t=1/(1+.3275911*x);
+  const y=1-((((1.061405429*t-1.453152027)*t+1.421413741)*t-.284496736)*t+.254829592)*t*Math.exp(-x*x);
+  return s*y; }
+
+// ---------- wiring ----------
+const PRESETS={ copybot:{P:.50,p:.525,k:.5,N:60,deff:1.7}, coin:{P:.50,p:.52,k:1,N:100,deff:1},
+  longshot:{P:.10,p:.13,k:1,N:40,deff:1}, fav:{P:.85,p:.88,k:.5,N:80,deff:1}, none:{P:.50,p:.50,k:1,N:100,deff:1} };
+function readUI(){ for(const id of["P","p","k","N","deff"]) S[id]=parseFloat(document.getElementById(id).value); }
+function writeUI(){ for(const id of["P","p","k","N","deff"]) document.getElementById(id).value=S[id]; }
+function labels(){ document.getElementById("vP").textContent=(100*S.P).toFixed(0)+"¢";
+  document.getElementById("vp").textContent=(100*S.p).toFixed(1)+"%";
+  const e=S.p-S.P; const el=document.getElementById("vedge");
+  el.textContent=(e>=0?"+":"")+(100*e).toFixed(1)+"pp"; el.className=e>0?"ok":(e<0?"bad":"dim");
+  document.getElementById("vk").textContent=S.k.toFixed(2)+"×";
+  document.getElementById("vN").textContent=S.N;
+  document.getElementById("vdeff").textContent=S.deff.toFixed(1)+"×"; }
+let pend=null;
+function redraw(){ labels(); drawHump(S); drawFan(S);
+  clearTimeout(pend); pend=setTimeout(()=>drawHist(S),60); } // MC debounced
+for(const id of["P","p","k","N","deff"]) document.getElementById(id).addEventListener("input",()=>{readUI();redraw();});
+document.querySelectorAll("[data-pre]").forEach(btn=>btn.addEventListener("click",()=>{
+  Object.assign(S,PRESETS[btn.dataset.pre]); writeUI(); redraw(); }));
+writeUI(); redraw();
+
+// ---------- self-test (visible badge; red = broken math) ----------
+(function selftest(){
+  try{
+    // closed-form Kelly matches numeric argmax of g
+    const p=.55,P=.5,fs=kellyStar(p,P); let best=0,bg=-1;
+    for(let f=0;f<=.5;f+=.0005){const g=gOf(f,p,P); if(g>bg){bg=g;best=f;}}
+    console.assert(Math.abs(best-fs)<.002,"kelly argmax",best,fs);
+    console.assert(Math.abs(fs-.10)<1e-9,"even-odds 55% → f*=10%");
+    console.assert(kellyStar(.5,.5)===0,"no edge → no bet");
+    console.assert(Math.abs(gOf(2*fs,p,P))<2e-3,"2× Kelly ≈ zero growth");
+    // MC median ≈ lognormal median (both ≈ exp(N·m)) for the default setting
+    const s={P:.5,p:.55,k:.5,N:100,deff:1}, {m}=betMoments(s);
+    const rnd=rng(42); let acc=[]; for(let i=0;i<3000;i++)acc.push(simMonth(s,rnd));
+    acc.sort((a,b)=>a-b); const med=acc[1500], ana=Math.exp(m*100);
+    console.assert(Math.abs(Math.log(med/ana))<.05,"MC vs analytic median",med,ana);
+    console.assert(Math.abs(normCdf(0)-.5)<1e-6 && Math.abs(normCdf(1.2816)-.9)<2e-3,"normCdf");
+    document.getElementById("selftest").textContent="self-test ✓";
+    document.getElementById("selftest").style.color="var(--ok)";
+  }catch(e){ document.getElementById("selftest").textContent="self-test ✗ "+e;
+    document.getElementById("selftest").style.color="var(--bad)"; throw e; }
+})();
+</script>
+</body></html>
